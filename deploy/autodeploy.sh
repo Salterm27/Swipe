@@ -1,8 +1,10 @@
 #!/bin/bash
 # Pull-based auto-deploy, same as WatchPi's: checks GitHub every 10 minutes
 # (see the timer); if main has new commits, updates the app and restarts it,
-# rolling back if /api/health doesn't answer afterwards.
+# rolling back if any step fails or /api/health doesn't answer afterwards.
 # Runs as root via swipe-deploy.service — no webhooks, no exposed ports.
+# Root runs the copy in /usr/local/sbin, never this file: anything the app
+# user can write must not be executed as root.
 
 set -euo pipefail
 REPO=/srv/apps/swipe
@@ -23,12 +25,18 @@ healthy() {
 # git's "dubious ownership" safety check
 GIT() { runuser -u "$APPUSER" -- git -C "$REPO" "$@"; }
 
-install_and_restart() {
-  runuser -u "$APPUSER" -- "$REPO/venv/bin/pip" install -q -r "$REPO/requirements.txt"
-  cp "$REPO/deploy/$SERVICE.service" /etc/systemd/system/
-  chmod +x "$REPO/deploy/autodeploy.sh"   # web uploads drop the exec bit
-  systemctl daemon-reload
-  systemctl restart "$SERVICE"
+# Put commit $1 live. One && chain, so any failed step (pip losing the
+# network, say) makes the whole release fail and the caller rolls back.
+# `set -e` can't do that: it would exit with HEAD already on the new commit,
+# and the next run would see "nothing new" and never retry.
+release() {
+  GIT reset --quiet --hard "$1" &&
+  runuser -u "$APPUSER" -- "$REPO/venv/bin/pip" install -q -r "$REPO/requirements.txt" &&
+  cp "$REPO"/deploy/*.service "$REPO"/deploy/*.timer /etc/systemd/system/ &&
+  install -o root -g root -m 755 "$REPO/deploy/autodeploy.sh" "/usr/local/sbin/$SERVICE-autodeploy" &&
+  systemctl daemon-reload &&
+  systemctl restart "$SERVICE" &&
+  healthy
 }
 
 GIT fetch --quiet origin "$BRANCH"
@@ -38,19 +46,14 @@ REMOTE=$(GIT rev-parse "origin/$BRANCH")
 [ "$LOCAL" = "$REMOTE" ] && exit 0   # nothing new — the common case
 
 echo "deploying $LOCAL -> $REMOTE"
-GIT reset --hard "origin/$BRANCH"
-install_and_restart
-
-if healthy; then
+if release "$REMOTE"; then
   echo "deployed $(GIT log -1 --oneline)"
   exit 0
 fi
 
-echo "health check FAILED after deploy — ROLLING BACK to $LOCAL"
-GIT reset --hard "$LOCAL"
-install_and_restart
-if healthy; then
-  echo "ROLLED BACK to $(GIT log -1 --oneline) — fix $REMOTE and push again"
+echo "deploy FAILED — ROLLING BACK to $LOCAL"
+if release "$LOCAL"; then
+  echo "ROLLED BACK to $(GIT log -1 --oneline) — retrying $REMOTE on the next run; if it keeps failing, fix it and push"
 else
   echo "ROLLBACK ALSO UNHEALTHY — manual intervention needed (journalctl -u $SERVICE)"
 fi

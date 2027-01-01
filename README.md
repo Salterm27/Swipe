@@ -132,9 +132,11 @@ Open `http://<pi-hostname>:8002` and "Add to Home Screen" for an app-like launch
 ### Auto-deploy
 
 This works like WatchPi's: a timer checks `main` every 10 minutes, deploys
-new commits and rolls back if `/api/health` doesn't come up.
+new commits and rolls back if the install fails or `/api/health` doesn't come
+up. Root runs a root-owned copy of the script, which each deploy refreshes.
 
 ```bash
+sudo install -o root -g root -m 755 deploy/autodeploy.sh /usr/local/sbin/swipe-autodeploy
 sudo cp deploy/swipe-deploy.{service,timer} /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now swipe-deploy.timer
