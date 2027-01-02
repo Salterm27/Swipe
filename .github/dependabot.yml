@@ -8,13 +8,19 @@ updates:
     open-pull-requests-limit: 5
 
   # dev-only: test + lint tooling (the app itself ships no JS dependencies)
+  # All in one PR: they share package-lock.json, so separate PRs conflict with
+  # each other as soon as one is merged.
   - package-ecosystem: npm
     directory: /
     schedule: { interval: weekly, day: saturday }
     open-pull-requests-limit: 5
     groups:
-      lint:
-        patterns: ["eslint", "@eslint/*", "eslint-plugin-*", "globals"]
+      npm:
+        patterns: ["*"]
+      # security fixes can arrive any day, so they get a PR of their own
+      npm-security:
+        applies-to: security-updates
+        patterns: ["*"]
 
   - package-ecosystem: github-actions
     directory: /
