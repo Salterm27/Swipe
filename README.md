@@ -120,8 +120,8 @@ cd swipe
 python3 -m venv venv
 venv/bin/pip install -r requirements.txt
 
-# edit deploy/swipe.service if your username isn't sebas (User= line)
-sudo cp deploy/swipe.service /etc/systemd/system/
+# runs the app as you: fills your username in for __USER__
+sed "s/__USER__/$USER/g" deploy/swipe.service | sudo tee /etc/systemd/system/swipe.service >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable --now swipe
 curl http://localhost:8002/api/health   # → {"ok": true}
