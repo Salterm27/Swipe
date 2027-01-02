@@ -9,7 +9,8 @@
 set -euo pipefail
 REPO=/srv/apps/swipe
 BRANCH=main
-APPUSER=sebas
+APPUSER=$(stat -c %U "$REPO")   # the app runs as whoever owns its folder
+[ "$APPUSER" != root ] || { echo "$REPO is owned by root; give it to the account the app should run as" >&2; exit 1; }
 SERVICE=swipe
 PORT=8002   # keep in sync with SWIPE_PORT in deploy/swipe.service
 
@@ -25,6 +26,15 @@ healthy() {
 # git's "dubious ownership" safety check
 GIT() { runuser -u "$APPUSER" -- git -C "$REPO" "$@"; }
 
+# Copy the systemd units, filling in the account's name: the repo may say
+# __USER__ rather than name it.
+install_units() {
+  local f
+  for f in "$REPO"/deploy/*.service "$REPO"/deploy/*.timer; do
+    sed "s/__USER__/$APPUSER/g" "$f" > "/etc/systemd/system/$(basename "$f")" || return 1
+  done
+}
+
 # Put commit $1 live. One && chain, so any failed step (pip losing the
 # network, say) makes the whole release fail and the caller rolls back.
 # `set -e` can't do that: it would exit with HEAD already on the new commit,
@@ -32,7 +42,7 @@ GIT() { runuser -u "$APPUSER" -- git -C "$REPO" "$@"; }
 release() {
   GIT reset --quiet --hard "$1" &&
   runuser -u "$APPUSER" -- "$REPO/venv/bin/pip" install -q -r "$REPO/requirements.txt" &&
-  cp "$REPO"/deploy/*.service "$REPO"/deploy/*.timer /etc/systemd/system/ &&
+  install_units &&
   install -o root -g root -m 755 "$REPO/deploy/autodeploy.sh" "/usr/local/sbin/$SERVICE-autodeploy" &&
   systemctl daemon-reload &&
   systemctl restart "$SERVICE" &&

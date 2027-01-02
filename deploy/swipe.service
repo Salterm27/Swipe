@@ -19,7 +19,7 @@ ProtectSystem=strict
 # only data/ is writable: the code must stay out of reach of the
 # network-facing process. "+" runs the mkdir as root so data/ still appears
 # on first start.
-ExecStartPre=+/usr/bin/install -d -o sebas -g sebas /srv/apps/swipe/data
+ExecStartPre=+/bin/sh -c 'mkdir -p data && chown -h --reference=. data'
 ReadWritePaths=/srv/apps/swipe/data
 PrivateTmp=true
 
