@@ -4,8 +4,8 @@ After=network.target
 
 [Service]
 Type=simple
-# change if your Pi username differs
-User=sebas
+# __USER__ is filled in when the unit is installed, so the repo never names the account
+User=__USER__
 WorkingDirectory=/srv/apps/swipe
 Environment=SWIPE_DATA=/srv/apps/swipe/data
 Environment=SWIPE_PORT=8002
